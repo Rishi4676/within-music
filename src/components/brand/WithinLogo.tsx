@@ -20,8 +20,9 @@ export const WithinLogo: React.FC<WithinLogoProps> = ({
   className = '',
 }) => {
   const s = SIZE_MAP[size];
-  const gradId = `within-w-${size}`;
-  const glowId = `within-glow-${size}`;
+  const uid = React.useId().replace(/:/g, '');
+  const gradId = `within-w-${uid}`;
+  const glowId = `within-glow-${uid}`;
 
   return (
     <div className={`inline-flex items-center ${s.gap} ${className}`}>

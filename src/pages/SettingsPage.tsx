@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Bell,
@@ -25,11 +25,13 @@ import type { AudioQuality, MoodId } from '@/types';
 interface SettingsPageProps {
   onCheckUpdate: () => Promise<void>;
   checkingUpdate: boolean;
+  updateMessage?: string | null;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   onCheckUpdate,
   checkingUpdate,
+  updateMessage,
 }) => {
   const { user, openAuthModal, signOut, resendVerification, updateDisplayName } = useAuth();
   const { settings, updateSettings, peakHour } = useLibrary();
@@ -38,6 +40,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [alertStatus, setAlertStatus] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState(user?.displayName || '');
   const [profileStatus, setProfileStatus] = useState<string | null>(null);
+  const [selectedSleep, setSelectedSleep] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNameDraft(user?.displayName || '');
+  }, [user?.displayName]);
+
+  useEffect(() => {
+    if (!sleepMinutesLeft) setSelectedSleep(null);
+  }, [sleepMinutesLeft]);
 
   const toggleMood = (id: MoodId) => {
     const exists = settings.preferredMoods.includes(id);
@@ -225,20 +236,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             )}
           </div>
           <div className="flex flex-wrap gap-2">
-            {[null, 15, 30, 45, 60].map((min) => (
-              <button
-                key={String(min)}
-                type="button"
-                onClick={() => setSleepTimer(min)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition border ${
-                  (min === null && !sleepMinutesLeft)
-                    ? 'bg-brand-gradient border-transparent text-white'
-                    : 'bg-elevated border-white/10 text-zinc-300 hover:border-violet-brand/40'
-                }`}
-              >
-                {min === null ? 'Off' : `${min} min`}
-              </button>
-            ))}
+            {[null, 15, 30, 45, 60].map((min) => {
+              const isSelected = min === null ? !sleepMinutesLeft : selectedSleep === min && Boolean(sleepMinutesLeft);
+              return (
+                <button
+                  key={String(min)}
+                  type="button"
+                  onClick={() => {
+                    setSelectedSleep(min);
+                    setSleepTimer(min);
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition border ${
+                    isSelected
+                      ? 'bg-brand-gradient border-transparent text-white'
+                      : 'bg-elevated border-white/10 text-zinc-300 hover:border-violet-brand/40'
+                  }`}
+                >
+                  {min === null ? 'Off' : `${min} min`}
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -296,27 +313,34 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </section>
 
       {/* About & Updates */}
-      <section className="rounded-3xl bg-charcoal border border-white/[0.08] p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-brand/15 text-violet-highlight">
-            <ShieldCheck size={20} />
+      <section className="rounded-3xl bg-charcoal border border-white/[0.08] p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-brand/15 text-violet-highlight">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-white">WITHIN v{APP_VERSION}</p>
+              <p className="text-xs text-zinc-400">
+                Audius · Jamendo · iTunes · Deezer · LRCLIB
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-semibold text-white">WITHIN v{APP_VERSION}</p>
-            <p className="text-xs text-zinc-400">
-              Audius · Jamendo · iTunes · Deezer · LRCLIB
-            </p>
-          </div>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void onCheckUpdate()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={checkingUpdate ? 'animate-spin' : ''} />
+            {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={checkingUpdate}
-          onClick={() => void onCheckUpdate()}
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50"
-        >
-          <RefreshCw size={14} className={checkingUpdate ? 'animate-spin' : ''} />
-          {checkingUpdate ? 'Checking...' : 'Check for Updates'}
-        </button>
+        {updateMessage && (
+          <p className="rounded-xl bg-white/5 px-3 py-2 text-xs text-violet-highlight">
+            {updateMessage}
+          </p>
+        )}
       </section>
     </motion.div>
   );

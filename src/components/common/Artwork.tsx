@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
 
 interface ArtworkProps {
@@ -17,6 +17,10 @@ export const Artwork: React.FC<ArtworkProps> = ({
   fallbackIconSize = 20,
 }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (!src || failed) {
     return (

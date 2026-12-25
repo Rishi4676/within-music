@@ -63,12 +63,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const repeatRef = useRef<RepeatMode>('off');
   const shuffleRef = useRef(false);
   const autoplayRef = useRef(settings.autoplayQueue);
+  const volumeRef = useRef(volume);
+  const currentTimeRef = useRef(currentTime);
+  const nextTrackRef = useRef<() => void>(() => {});
+  const prevTrackRef = useRef<() => void>(() => {});
+  const togglePlayPauseRef = useRef<() => void>(() => {});
+  const seekToRef = useRef<(s: number) => void>(() => {});
 
   queueRef.current = queue;
   indexRef.current = currentIndex;
   repeatRef.current = repeat;
   shuffleRef.current = shuffle;
   autoplayRef.current = settings.autoplayQueue;
+  volumeRef.current = volume;
+  currentTimeRef.current = currentTime;
 
   const currentTrack = currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
 
@@ -113,6 +121,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (track: Track, list: Track[], index: number) => {
       // Stale-request cancellation + instant pause for zero-latency switching
       const requestId = ++playRequestIdRef.current;
+      queueRef.current = list;
+      indexRef.current = index;
       setPlaybackError(null);
       setIsBuffering(true);
       setCurrentTime(0);
@@ -142,8 +152,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!audio) return;
       audio.pause();
       audio.src = track.streamUrl;
-      audio.currentTime = 0;
-      audio.volume = volume;
+      audio.volume = volumeRef.current;
       audio
         .play()
         .then(() => {
@@ -163,7 +172,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setPlaybackError('Playback blocked or stream unavailable.');
         });
     },
-    [volume, recordPlay, prefetchAround]
+    [recordPlay, prefetchAround]
   );
 
   const playTrack = useCallback(
@@ -213,14 +222,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const prevTrack = useCallback(() => {
     const list = queueRef.current;
     if (list.length === 0) return;
-    if (currentTime > 4) {
-      seekTo(0);
+    if (currentTimeRef.current > 4) {
+      seekToRef.current(0);
       return;
     }
     const prevIdx = indexRef.current > 0 ? indexRef.current - 1 : list.length - 1;
     startTrackAt(list[prevIdx], list, prevIdx);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTime, startTrackAt]);
+  }, [startTrackAt]);
 
   const seekTo = useCallback((seconds: number) => {
     const clamped = Math.max(0, seconds);
@@ -228,7 +236,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (isNativeAndroid) {
       void WithinAudio.seekTo({ positionMs: Math.round(clamped * 1000) }).catch(() => {});
     } else if (audioRef.current) {
-      audioRef.current.currentTime = clamped;
+      try {
+        audioRef.current.currentTime = clamped;
+      } catch {
+        // Ignore seek before metadata is loaded
+      }
     }
   }, []);
 
@@ -275,31 +287,68 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setQueue((prev) => [...prev, track]);
   }, []);
 
-  const removeFromQueue = useCallback((index: number) => {
-    setQueue((prev) => {
+  const removeFromQueue = useCallback(
+    (index: number) => {
+      const prev = queueRef.current;
+      if (index < 0 || index >= prev.length) return;
       const next = prev.filter((_, i) => i !== index);
+      queueRef.current = next;
+      setQueue(next);
       if (index < indexRef.current) {
-        setCurrentIndex((c) => Math.max(0, c - 1));
+        const nextIdx = Math.max(0, indexRef.current - 1);
+        indexRef.current = nextIdx;
+        setCurrentIndex(nextIdx);
+      } else if (index === indexRef.current) {
+        if (next.length === 0) {
+          stopAll();
+          indexRef.current = -1;
+          setCurrentIndex(-1);
+        } else {
+          const nextIdx = Math.min(index, next.length - 1);
+          startTrackAt(next[nextIdx], next, nextIdx);
+        }
       }
-      return next;
-    });
-  }, []);
+    },
+    [stopAll, startTrackAt]
+  );
 
   const moveQueueItem = useCallback((fromIdx: number, toIdx: number) => {
     setQueue((prev) => {
-      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length || fromIdx === toIdx) {
+        return prev;
+      }
       const next = [...prev];
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved);
+      queueRef.current = next;
+      const activeIdx = indexRef.current;
+      if (activeIdx === fromIdx) {
+        indexRef.current = toIdx;
+        setCurrentIndex(toIdx);
+      } else if (fromIdx < activeIdx && toIdx >= activeIdx) {
+        indexRef.current = activeIdx - 1;
+        setCurrentIndex(activeIdx - 1);
+      } else if (fromIdx > activeIdx && toIdx <= activeIdx) {
+        indexRef.current = activeIdx + 1;
+        setCurrentIndex(activeIdx + 1);
+      }
       return next;
     });
   }, []);
 
   const clearQueue = useCallback(() => {
     stopAll();
+    queueRef.current = [];
+    indexRef.current = -1;
     setQueue([]);
     setCurrentIndex(-1);
   }, [stopAll]);
+
+  // Keep latest callbacks in refs so audio element & native listeners never tear down on state updates
+  nextTrackRef.current = nextTrack;
+  prevTrackRef.current = prevTrack;
+  togglePlayPauseRef.current = togglePlayPause;
+  seekToRef.current = seekTo;
 
   // Web HTML5 Audio element + MediaSession + pagehide/beforeunload auto-stop
   useEffect(() => {
@@ -307,7 +356,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     const audio = new Audio();
     audio.preload = 'auto';
-    audio.crossOrigin = 'anonymous';
+    audio.volume = volumeRef.current;
     audioRef.current = audio;
 
     const onTime = () => setCurrentTime(audio.currentTime);
@@ -324,12 +373,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
       if (autoplayRef.current || repeatRef.current !== 'off') {
-        nextTrack();
+        nextTrackRef.current();
       } else {
         setIsPlaying(false);
       }
     };
     const onError = () => {
+      // Ignore error fired when src is intentionally cleared on exit/stop
+      if (!audio.getAttribute('src')) return;
       setIsBuffering(false);
       setIsPlaying(false);
       setPlaybackError('Stream unavailable. Try another track.');
@@ -365,7 +416,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.removeEventListener('pagehide', stopOnExit);
       window.removeEventListener('beforeunload', stopOnExit);
     };
-  }, [nextTrack]);
+  }, []);
 
   // Web MediaSession metadata & hardware media keys
   useEffect(() => {
@@ -378,14 +429,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? [{ src: currentTrack.artworkUrl, sizes: '512x512', type: 'image/jpeg' }]
         : [],
     });
-    navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
-    navigator.mediaSession.setActionHandler('pause', () => togglePlayPause());
-    navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack());
-    navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+    navigator.mediaSession.setActionHandler('play', () => togglePlayPauseRef.current());
+    navigator.mediaSession.setActionHandler('pause', () => togglePlayPauseRef.current());
+    navigator.mediaSession.setActionHandler('nexttrack', () => nextTrackRef.current());
+    navigator.mediaSession.setActionHandler('previoustrack', () => prevTrackRef.current());
     navigator.mediaSession.setActionHandler('seekto', (details) => {
-      if (typeof details.seekTime === 'number') seekTo(details.seekTime);
+      if (typeof details.seekTime === 'number') seekToRef.current(details.seekTime);
     });
-  }, [currentTrack, togglePlayPause, nextTrack, prevTrack, seekTo]);
+  }, [currentTrack]);
 
   // Native Android Media3 event listeners
   useEffect(() => {
@@ -400,14 +451,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }).then((h) => handles.push(() => void h.remove()));
 
     WithinAudio.addListener('trackEnded', () => {
-      if (autoplayRef.current || repeatRef.current !== 'off') nextTrack();
+      if (autoplayRef.current || repeatRef.current !== 'off') nextTrackRef.current();
       else setIsPlaying(false);
     }).then((h) => handles.push(() => void h.remove()));
 
-    WithinAudio.addListener('nextRequested', () => nextTrack()).then((h) =>
+    WithinAudio.addListener('nextRequested', () => nextTrackRef.current()).then((h) =>
       handles.push(() => void h.remove())
     );
-    WithinAudio.addListener('prevRequested', () => prevTrack()).then((h) =>
+    WithinAudio.addListener('prevRequested', () => prevTrackRef.current()).then((h) =>
       handles.push(() => void h.remove())
     );
     WithinAudio.addListener('playbackError', (ev) => {
@@ -419,7 +470,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => {
       for (const cleanup of handles) cleanup();
     };
-  }, [nextTrack, prevTrack]);
+  }, []);
 
   // Sleep timer countdown
   useEffect(() => {

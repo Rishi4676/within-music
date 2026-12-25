@@ -164,16 +164,22 @@ function mapAudiusPlaylist(p: RawAudiusPlaylist, host: string): OnlinePlaylist {
 }
 
 async function audiusGet<T>(path: string): Promise<{ data: T | null; host: string }> {
-  const host = await getAudiusHost();
+  const primary = await getAudiusHost();
+  const candidates = [primary, ...FALLBACK_AUDIUS_HOSTS.filter((h) => h !== primary)];
   const sep = path.includes('?') ? '&' : '?';
-  try {
-    const res = await fetch(`${host}${path}${sep}app_name=${APP_NAME}`);
-    if (!res.ok) return { data: null, host };
-    const json = (await res.json()) as { data?: T };
-    return { data: json.data ?? null, host };
-  } catch {
-    return { data: null, host };
+
+  for (const host of candidates) {
+    try {
+      const res = await fetch(`${host}${path}${sep}app_name=${APP_NAME}`);
+      if (!res.ok) continue;
+      const json = (await res.json()) as { data?: T };
+      resolvedAudiusHost = host;
+      return { data: json.data ?? null, host };
+    } catch {
+      // Try fallback discovery node
+    }
   }
+  return { data: null, host: primary };
 }
 
 async function directItunesSearch(
@@ -691,7 +697,6 @@ export function prefetchTrackStream(track: Track | undefined): void {
     link.rel = 'prefetch';
     link.as = 'audio';
     link.href = track.streamUrl;
-    link.crossOrigin = 'anonymous';
     link.setAttribute('data-within-prefetch', track.id);
     document.head.appendChild(link);
     // Prune older hints so head stays clean

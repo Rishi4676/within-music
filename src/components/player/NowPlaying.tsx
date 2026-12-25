@@ -85,6 +85,7 @@ export const NowPlaying: React.FC = () => {
   useEffect(() => {
     if (!nowPlayingOpen || !currentTrack || drawer !== 'lyrics') return;
     let active = true;
+    setLyrics(null);
     setLyricsLoading(true);
     fetchLyrics(currentTrack.artist, currentTrack.title)
       .then((res) => active && setLyrics(res))

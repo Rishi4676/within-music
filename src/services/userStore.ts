@@ -25,6 +25,22 @@ function safeId(raw: string): string {
   return encodeURIComponent(raw).replace(/[.%#$/[\]]/g, '_');
 }
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(LS_PREFIX + key);
@@ -121,10 +137,10 @@ export async function loadUserData(uid: string): Promise<UserLibraryData> {
 
 export async function upsertLike(uid: string | null, track: Track): Promise<void> {
   if (!uid || !db) return;
-  await setDoc(doc(db, 'users', uid, 'likes', safeId(track.id)), {
-    ...track,
-    addedAt: track.addedAt ?? Date.now(),
-  });
+  await setDoc(
+    doc(db, 'users', uid, 'likes', safeId(track.id)),
+    stripUndefined({ ...track, addedAt: track.addedAt ?? Date.now() })
+  );
 }
 
 export async function removeLike(uid: string | null, trackId: string): Promise<void> {
@@ -134,7 +150,7 @@ export async function removeLike(uid: string | null, trackId: string): Promise<v
 
 export async function upsertPlaylist(uid: string | null, playlist: UserPlaylist): Promise<void> {
   if (!uid || !db) return;
-  await setDoc(doc(db, 'users', uid, 'playlists', safeId(playlist.id)), playlist);
+  await setDoc(doc(db, 'users', uid, 'playlists', safeId(playlist.id)), stripUndefined(playlist));
 }
 
 export async function removePlaylist(uid: string | null, playlistId: string): Promise<void> {
@@ -144,10 +160,10 @@ export async function removePlaylist(uid: string | null, playlistId: string): Pr
 
 export async function upsertFollow(uid: string | null, artist: Artist): Promise<void> {
   if (!uid || !db) return;
-  await setDoc(doc(db, 'users', uid, 'follows', safeId(artist.id)), {
-    ...artist,
-    followedAt: artist.followedAt ?? Date.now(),
-  });
+  await setDoc(
+    doc(db, 'users', uid, 'follows', safeId(artist.id)),
+    stripUndefined({ ...artist, followedAt: artist.followedAt ?? Date.now() })
+  );
 }
 
 export async function removeFollow(uid: string | null, artistId: string): Promise<void> {
@@ -157,12 +173,12 @@ export async function removeFollow(uid: string | null, artistId: string): Promis
 
 export async function upsertHistory(uid: string | null, entry: HistoryEntry): Promise<void> {
   if (!uid || !db) return;
-  await setDoc(doc(db, 'users', uid, 'history', safeId(entry.track.id)), entry);
+  await setDoc(doc(db, 'users', uid, 'history', safeId(entry.track.id)), stripUndefined(entry));
 }
 
 export async function upsertSearch(uid: string | null, item: SearchHistoryItem): Promise<void> {
   if (!uid || !db) return;
-  await setDoc(doc(db, 'users', uid, 'searches', safeId(item.id)), item);
+  await setDoc(doc(db, 'users', uid, 'searches', safeId(item.id)), stripUndefined(item));
 }
 
 export async function removeSearch(uid: string | null, id: string): Promise<void> {
@@ -175,7 +191,7 @@ export async function saveSettings(uid: string | null, settings: AppSettings): P
     writeLocal('settings', settings);
     return;
   }
-  await setDoc(doc(db, 'users', uid, 'preferences', 'app'), settings, { merge: true });
+  await setDoc(doc(db, 'users', uid, 'preferences', 'app'), stripUndefined(settings), { merge: true });
 }
 
 export function subscribeMaintenanceConfig(

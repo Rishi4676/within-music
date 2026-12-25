@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthModal } from '@/components/auth/AuthModal';
 import { BrandLoader } from '@/components/brand/BrandLoader';
 import { MaintenanceGate } from '@/components/common/MaintenanceGate';
@@ -26,6 +26,7 @@ const AppContent: React.FC = () => {
     settings,
     maintenance,
     playlists,
+    loading: libraryLoading,
     isLiked,
     toggleLike,
     createPlaylist,
@@ -45,12 +46,16 @@ const AppContent: React.FC = () => {
   }>({ track: null });
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const restoredTabRef = useRef(false);
 
   const currentView = historyStack[historyStack.length - 1];
   const activeTab: TabId = currentView.type === 'tab' ? currentView.tab : 'library';
 
-  // Restore last tab on launch if enabled
+  // Restore last tab once library settings finish loading on launch
   useEffect(() => {
+    if (libraryLoading || restoredTabRef.current) return;
+    restoredTabRef.current = true;
     if (settings.rememberLastTab && settings.lastTab && settings.lastTab !== 'home') {
       setHistoryStack((prev) =>
         prev.length === 1 && prev[0].type === 'tab' && prev[0].tab === 'home'
@@ -58,8 +63,7 @@ const AppContent: React.FC = () => {
           : prev
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [libraryLoading, settings.rememberLastTab, settings.lastTab]);
 
   const loadFeed = useCallback((forceRefresh = false) => {
     if (!forceRefresh) setFeedLoading(true);
@@ -91,9 +95,16 @@ const AppContent: React.FC = () => {
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
+    setUpdateMessage(null);
     try {
       const info = await checkForLatestRelease();
-      if (info?.hasUpdate) setUpdateInfo(info);
+      if (info?.hasUpdate) {
+        setUpdateInfo(info);
+      } else if (info) {
+        setUpdateMessage(`You're on the latest version (v${info.currentVersion}).`);
+      } else {
+        setUpdateMessage('Could not reach GitHub Releases right now.');
+      }
     } finally {
       setCheckingUpdate(false);
     }
@@ -166,6 +177,7 @@ const AppContent: React.FC = () => {
             <SettingsPage
               onCheckUpdate={handleCheckUpdate}
               checkingUpdate={checkingUpdate}
+              updateMessage={updateMessage}
             />
           )
         ) : (

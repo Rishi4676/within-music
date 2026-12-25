@@ -42,7 +42,10 @@ export const SearchPage: React.FC<SearchPageProps> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (initialQuery) setQuery(initialQuery);
+    if (initialQuery) {
+      setQuery(initialQuery);
+      setFilter('all');
+    }
   }, [initialQuery]);
 
   // Debounced live search
@@ -50,6 +53,7 @@ export const SearchPage: React.FC<SearchPageProps> = ({
     const trimmed = query.trim();
     if (!trimmed) {
       setResults(null);
+      setFilter('all');
       setLoading(false);
       return;
     }

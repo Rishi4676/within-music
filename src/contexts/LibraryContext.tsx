@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS, predictPeakHour } from '@/lib/constants';
 import { useAuth } from './AuthContext';
 import {
@@ -75,6 +75,20 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [maintenance, setMaintenance] = useState<MaintenanceConfig>({ enabled: false });
   const [loading, setLoading] = useState(true);
 
+  const likesRef = useRef(likes);
+  const playlistsRef = useRef(playlists);
+  const followsRef = useRef(follows);
+  const historyRef = useRef(history);
+  const searchesRef = useRef(searches);
+  const settingsRef = useRef(settings);
+
+  likesRef.current = likes;
+  playlistsRef.current = playlists;
+  followsRef.current = follows;
+  historyRef.current = history;
+  searchesRef.current = searches;
+  settingsRef.current = settings;
+
   useEffect(() => {
     const unsub = subscribeMaintenanceConfig(setMaintenance);
     return unsub;
@@ -108,69 +122,67 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const toggleLike = useCallback(
     (track: Track) => {
-      setLikes((prev) => {
-        const exists = prev.some((t) => t.id === track.id);
-        const next = exists
-          ? prev.filter((t) => t.id !== track.id)
-          : [{ ...track, addedAt: Date.now() }, ...prev];
-        if (!uid) saveGuestData({ likes: next });
-        return next;
-      });
-      if (uid) {
-        if (likedIds.has(track.id)) {
-          void removeLike(uid, track.id).catch(() => {});
-        } else {
-          void upsertLike(uid, { ...track, addedAt: Date.now() }).catch(() => {});
-        }
+      const prev = likesRef.current;
+      const exists = prev.some((t) => t.id === track.id);
+      const nextItem = { ...track, addedAt: Date.now() };
+      const next = exists
+        ? prev.filter((t) => t.id !== track.id)
+        : [nextItem, ...prev];
+      likesRef.current = next;
+      setLikes(next);
+      if (!uid) {
+        saveGuestData({ likes: next });
+      } else if (exists) {
+        void removeLike(uid, track.id).catch(() => {});
+      } else {
+        void upsertLike(uid, nextItem).catch(() => {});
       }
     },
-    [uid, likedIds]
+    [uid]
   );
 
   const toggleFollow = useCallback(
     (artist: Artist) => {
-      setFollows((prev) => {
-        const exists = prev.some((a) => a.id === artist.id);
-        const next = exists
-          ? prev.filter((a) => a.id !== artist.id)
-          : [{ ...artist, followedAt: Date.now() }, ...prev];
-        if (!uid) saveGuestData({ follows: next });
-        return next;
-      });
-      if (uid) {
-        if (followIds.has(artist.id)) {
-          void removeFollow(uid, artist.id).catch(() => {});
-        } else {
-          void upsertFollow(uid, { ...artist, followedAt: Date.now() }).catch(() => {});
-        }
+      const prev = followsRef.current;
+      const exists = prev.some((a) => a.id === artist.id);
+      const nextItem = { ...artist, followedAt: Date.now() };
+      const next = exists
+        ? prev.filter((a) => a.id !== artist.id)
+        : [nextItem, ...prev];
+      followsRef.current = next;
+      setFollows(next);
+      if (!uid) {
+        saveGuestData({ follows: next });
+      } else if (exists) {
+        void removeFollow(uid, artist.id).catch(() => {});
+      } else {
+        void upsertFollow(uid, nextItem).catch(() => {});
       }
     },
-    [uid, followIds]
+    [uid]
   );
 
   const recordPlay = useCallback(
     (track: Track) => {
       const now = Date.now();
       const hourKey = String(new Date(now).getHours());
-      let updatedEntry: HistoryEntry | null = null;
-
-      setHistory((prev) => {
-        const existing = prev.find((h) => h.track.id === track.id);
-        const hourCounts = { ...(existing?.hourCounts ?? {}) };
-        hourCounts[hourKey] = (hourCounts[hourKey] ?? 0) + 1;
-        updatedEntry = {
-          track,
-          playCount: (existing?.playCount ?? 0) + 1,
-          playedAt: now,
-          hourCounts,
-        };
-        const rest = prev.filter((h) => h.track.id !== track.id);
-        const next = [updatedEntry, ...rest].slice(0, 100);
-        if (!uid) saveGuestData({ history: next });
-        return next;
-      });
-
-      if (uid && updatedEntry) {
+      const prev = historyRef.current;
+      const existing = prev.find((h) => h.track.id === track.id);
+      const hourCounts = { ...(existing?.hourCounts ?? {}) };
+      hourCounts[hourKey] = (hourCounts[hourKey] ?? 0) + 1;
+      const updatedEntry: HistoryEntry = {
+        track,
+        playCount: (existing?.playCount ?? 0) + 1,
+        playedAt: now,
+        hourCounts,
+      };
+      const rest = prev.filter((h) => h.track.id !== track.id);
+      const next = [updatedEntry, ...rest].slice(0, 100);
+      historyRef.current = next;
+      setHistory(next);
+      if (!uid) {
+        saveGuestData({ history: next });
+      } else {
         void upsertHistory(uid, updatedEntry).catch(() => {});
       }
     },
@@ -186,24 +198,22 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         query,
         createdAt: Date.now(),
       };
-      setSearches((prev) => {
-        const next = [item, ...prev.filter((s) => s.id !== item.id)].slice(0, 12);
-        if (!uid) saveGuestData({ searches: next });
-        return next;
-      });
-      if (uid) void upsertSearch(uid, item).catch(() => {});
+      const next = [item, ...searchesRef.current.filter((s) => s.id !== item.id)].slice(0, 12);
+      searchesRef.current = next;
+      setSearches(next);
+      if (!uid) saveGuestData({ searches: next });
+      else void upsertSearch(uid, item).catch(() => {});
     },
     [uid]
   );
 
   const removeSearchHistory = useCallback(
     (id: string) => {
-      setSearches((prev) => {
-        const next = prev.filter((s) => s.id !== id);
-        if (!uid) saveGuestData({ searches: next });
-        return next;
-      });
-      if (uid) void removeSearch(uid, id).catch(() => {});
+      const next = searchesRef.current.filter((s) => s.id !== id);
+      searchesRef.current = next;
+      setSearches(next);
+      if (!uid) saveGuestData({ searches: next });
+      else void removeSearch(uid, id).catch(() => {});
     },
     [uid]
   );
@@ -215,17 +225,16 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
         id: `pl_${now}_${Math.random().toString(36).slice(2, 7)}`,
         name: name.trim(),
         description: description.trim(),
-        coverUrl: initialTracks[0]?.artworkUrl,
+        coverUrl: initialTracks[0]?.artworkUrl || '',
         tracks: initialTracks.map((t) => ({ ...t, addedAt: now })),
         createdAt: now,
         updatedAt: now,
       };
-      setPlaylists((prev) => {
-        const next = [playlist, ...prev];
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
-      });
-      if (uid) void upsertPlaylist(uid, playlist).catch(() => {});
+      const next = [playlist, ...playlistsRef.current];
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void upsertPlaylist(uid, playlist).catch(() => {});
       return playlist;
     },
     [uid]
@@ -234,28 +243,27 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const updatePlaylist = useCallback(
     (playlistId: string, patch: { name?: string; description?: string }) => {
       let updated: UserPlaylist | null = null;
-      setPlaylists((prev) => {
-        const next = prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          updated = { ...pl, ...patch, updatedAt: Date.now() };
-          return updated;
-        });
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
+      const next = playlistsRef.current.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        updated = { ...pl, ...patch, updatedAt: Date.now() };
+        return updated;
       });
-      if (uid && updated) void upsertPlaylist(uid, updated).catch(() => {});
+      if (!updated) return;
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void upsertPlaylist(uid, updated).catch(() => {});
     },
     [uid]
   );
 
   const deletePlaylist = useCallback(
     (playlistId: string) => {
-      setPlaylists((prev) => {
-        const next = prev.filter((pl) => pl.id !== playlistId);
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
-      });
-      if (uid) void removePlaylist(uid, playlistId).catch(() => {});
+      const next = playlistsRef.current.filter((pl) => pl.id !== playlistId);
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void removePlaylist(uid, playlistId).catch(() => {});
     },
     [uid]
   );
@@ -263,23 +271,23 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const addTrackToPlaylist = useCallback(
     (playlistId: string, track: Track) => {
       let updated: UserPlaylist | null = null;
-      setPlaylists((prev) => {
-        const next = prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          if (pl.tracks.some((t) => t.id === track.id)) return pl;
-          const tracks = [...pl.tracks, { ...track, addedAt: Date.now() }];
-          updated = {
-            ...pl,
-            tracks,
-            coverUrl: pl.coverUrl || track.artworkUrl,
-            updatedAt: Date.now(),
-          };
-          return updated;
-        });
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
+      const next = playlistsRef.current.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        if (pl.tracks.some((t) => t.id === track.id)) return pl;
+        const tracks = [...pl.tracks, { ...track, addedAt: Date.now() }];
+        updated = {
+          ...pl,
+          tracks,
+          coverUrl: pl.coverUrl || track.artworkUrl || '',
+          updatedAt: Date.now(),
+        };
+        return updated;
       });
-      if (uid && updated) void upsertPlaylist(uid, updated).catch(() => {});
+      if (!updated) return;
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void upsertPlaylist(uid, updated).catch(() => {});
     },
     [uid]
   );
@@ -287,22 +295,22 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const removeTrackFromPlaylist = useCallback(
     (playlistId: string, trackId: string) => {
       let updated: UserPlaylist | null = null;
-      setPlaylists((prev) => {
-        const next = prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          const tracks = pl.tracks.filter((t) => t.id !== trackId);
-          updated = {
-            ...pl,
-            tracks,
-            coverUrl: tracks[0]?.artworkUrl,
-            updatedAt: Date.now(),
-          };
-          return updated;
-        });
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
+      const next = playlistsRef.current.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        const tracks = pl.tracks.filter((t) => t.id !== trackId);
+        updated = {
+          ...pl,
+          tracks,
+          coverUrl: tracks[0]?.artworkUrl || '',
+          updatedAt: Date.now(),
+        };
+        return updated;
       });
-      if (uid && updated) void upsertPlaylist(uid, updated).catch(() => {});
+      if (!updated) return;
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void upsertPlaylist(uid, updated).catch(() => {});
     },
     [uid]
   );
@@ -310,47 +318,48 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const reorderPlaylistTracks = useCallback(
     (playlistId: string, fromIdx: number, toIdx: number) => {
       let updated: UserPlaylist | null = null;
-      setPlaylists((prev) => {
-        const next = prev.map((pl) => {
-          if (pl.id !== playlistId) return pl;
-          if (fromIdx < 0 || toIdx < 0 || fromIdx >= pl.tracks.length || toIdx >= pl.tracks.length) {
-            return pl;
-          }
-          const tracks = [...pl.tracks];
-          const [moved] = tracks.splice(fromIdx, 1);
-          tracks.splice(toIdx, 0, moved);
-          updated = { ...pl, tracks, updatedAt: Date.now() };
-          return updated;
-        });
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
+      const next = playlistsRef.current.map((pl) => {
+        if (pl.id !== playlistId) return pl;
+        if (fromIdx < 0 || toIdx < 0 || fromIdx >= pl.tracks.length || toIdx >= pl.tracks.length) {
+          return pl;
+        }
+        const tracks = [...pl.tracks];
+        const [moved] = tracks.splice(fromIdx, 1);
+        tracks.splice(toIdx, 0, moved);
+        updated = { ...pl, tracks, updatedAt: Date.now() };
+        return updated;
       });
-      if (uid && updated) void upsertPlaylist(uid, updated).catch(() => {});
+      if (!updated) return;
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
+      else void upsertPlaylist(uid, updated).catch(() => {});
     },
     [uid]
   );
 
   const reorderPlaylists = useCallback(
     (fromIdx: number, toIdx: number) => {
-      setPlaylists((prev) => {
-        if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length) return prev;
-        const next = [...prev];
-        const [moved] = next.splice(fromIdx, 1);
-        next.splice(toIdx, 0, moved);
-        if (!uid) saveGuestData({ playlists: next });
-        return next;
-      });
+      const prev = playlistsRef.current;
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.length || toIdx >= prev.length || fromIdx === toIdx) {
+        return;
+      }
+      const next = [...prev];
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      playlistsRef.current = next;
+      setPlaylists(next);
+      if (!uid) saveGuestData({ playlists: next });
     },
     [uid]
   );
 
   const updateSettings = useCallback(
     (patch: Partial<AppSettings>) => {
-      setSettings((prev) => {
-        const next = { ...prev, ...patch };
-        void persistSettings(uid, next).catch(() => {});
-        return next;
-      });
+      const next = { ...settingsRef.current, ...patch };
+      settingsRef.current = next;
+      setSettings(next);
+      void persistSettings(uid, next).catch(() => {});
     },
     [uid]
   );
