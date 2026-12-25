@@ -1,0 +1,20 @@
+{
+  "name": "WITHIN — Online Music Streaming",
+  "short_name": "WITHIN",
+  "description": "Every sound. Right within reach. Online music streaming and discovery.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

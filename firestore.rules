@@ -1,0 +1,46 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Public read-only app configuration (used by live MaintenanceGate & version banners).
+    // Writes are strictly blocked on client SDKs (manage via Firebase Console / Admin SDK).
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Strict owner-only access for user profile and all subcollections.
+    match /users/{userId} {
+      allow read, create, update, delete: if request.auth != null && request.auth.uid == userId;
+
+      match /likes/{trackId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /playlists/{playlistId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /follows/{artistId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /history/{trackId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /searches/{searchId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
+      match /preferences/{prefId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

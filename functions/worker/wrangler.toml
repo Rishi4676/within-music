@@ -1,0 +1,11 @@
+name = "within-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "*"
+AUDIUS_APP_NAME = "WITHIN_MUSIC_APP"
+RATE_LIMIT_PER_MIN = "90"
+
+# Set optional secret keys using `wrangler secret put`:
+# wrangler secret put JAMENDO_CLIENT_ID
